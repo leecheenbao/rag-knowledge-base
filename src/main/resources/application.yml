@@ -5,10 +5,14 @@ spring:
     multipart:
       max-file-size: 20MB
       max-request-size: 20MB
+  # 主要資料來源：MySQL（文件紀錄、對話記憶）
   datasource:
-    url: jdbc:postgresql://localhost:5432/rag
+    url: jdbc:mysql://localhost:3307/rag?characterEncoding=utf8&connectionTimeZone=SERVER   # 依 MySQL 伺服器時區換算，避免時間差 8 小時
     username: rag
     password: rag
+  sql:
+    init:
+      mode: always   # 啟動時執行 schema.sql（CREATE TABLE IF NOT EXISTS）
   ai:
     model:
       decision: none   # Spring AI 2.1 預設會建立並下載 d1-omni 決策模型，本專案用不到
@@ -21,20 +25,29 @@ spring:
           model: qwen2.5:7b
       embedding:
         options:
-          model: nomic-embed-text
-    vectorstore:
-      pgvector:
-        initialize-schema: true
-        index-type: hnsw
-        distance-type: cosine_distance
-        dimensions: 768   # 需與 embedding 模型輸出維度一致（nomic-embed-text = 768）
+          model: bge-m3   # 多語言 embedding，中文檢索效果遠優於 nomic-embed-text
+    chat:
+      memory:
+        repository:
+          jdbc:
+            initialize-schema: always   # 自動建立 SPRING_AI_CHAT_MEMORY 資料表
 
 rag:
+  vector:
+    dimensions: 1024   # 需與 embedding 模型輸出維度一致（bge-m3 = 1024）
+    # 向量資料來源：PostgreSQL + pgvector
+    datasource:
+      jdbc-url: jdbc:postgresql://localhost:5432/rag
+      username: rag
+      password: rag
   chunk:
     size: 500
+    overlap: 0   # 中文字會被拆成多個 token，設重疊可能從字中間切開產生亂碼
+    min-chunk-size-chars: 350
+    min-length-to-embed: 20   # 丟棄過短的片段（例如 PDF 中單獨一行的 mailto 連結）
   retrieval:
     top-k: 4
-    similarity-threshold: 0.5
+    similarity-threshold: 0.4   # 依 eval/retrieval_eval.py 評估結果選定
 
 management:
   endpoints:

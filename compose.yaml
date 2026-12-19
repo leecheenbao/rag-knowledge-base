@@ -1,4 +1,16 @@
 services:
+  mysql:
+    image: mysql:8.4
+    environment:
+      MYSQL_DATABASE: rag
+      MYSQL_USER: rag
+      MYSQL_PASSWORD: rag
+      MYSQL_ROOT_PASSWORD: root
+    ports:
+      - "3307:3306"   # 主機 3306 常被其他專案占用，改用 3307
+    volumes:
+      - mysqldata:/var/lib/mysql
+
   postgres:
     image: pgvector/pgvector:pg17
     environment:
@@ -18,5 +30,6 @@ services:
       - ollama:/root/.ollama
 
 volumes:
+  mysqldata:
   pgdata:
   ollama:

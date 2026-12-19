@@ -1,8 +1,10 @@
 package com.paul.rag.ingest;
 
+import java.util.List;
 import java.util.Map;
 
 import org.springframework.http.ResponseEntity;
+import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
@@ -25,7 +27,14 @@ public class DocumentController {
         if (file.isEmpty()) {
             return ResponseEntity.badRequest().body(Map.of("error", "檔案是空的"));
         }
-        int chunks = ingestionService.ingest(file.getResource(), file.getOriginalFilename());
+        int chunks = ingestionService.ingest(file.getResource(), file.getOriginalFilename(),
+                file.getContentType(), file.getSize());
         return ResponseEntity.ok(Map.of("file", file.getOriginalFilename(), "chunks", chunks));
+    }
+
+    /** 列出知識庫中的文件（資料來自 MySQL）。 */
+    @GetMapping
+    public List<KnowledgeDocument> list() {
+        return ingestionService.listDocuments();
     }
 }
