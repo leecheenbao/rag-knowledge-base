@@ -1,0 +1,43 @@
+spring:
+  application:
+    name: rag-knowledge-base
+  servlet:
+    multipart:
+      max-file-size: 20MB
+      max-request-size: 20MB
+  datasource:
+    url: jdbc:postgresql://localhost:5432/rag
+    username: rag
+    password: rag
+  ai:
+    model:
+      decision: none   # Spring AI 2.1 預設會建立並下載 d1-omni 決策模型，本專案用不到
+    ollama:
+      base-url: http://localhost:11434
+      init:
+        pull-model-strategy: when_missing
+      chat:
+        options:
+          model: qwen2.5:7b
+      embedding:
+        options:
+          model: nomic-embed-text
+    vectorstore:
+      pgvector:
+        initialize-schema: true
+        index-type: hnsw
+        distance-type: cosine_distance
+        dimensions: 768   # 需與 embedding 模型輸出維度一致（nomic-embed-text = 768）
+
+rag:
+  chunk:
+    size: 500
+  retrieval:
+    top-k: 4
+    similarity-threshold: 0.5
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info
