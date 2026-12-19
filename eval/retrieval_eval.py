@@ -3,7 +3,9 @@
 - 有答案的題目（expect 為字串）：通過門檻的前 top-k 個片段中，要有片段包含 expect 文字才算命中。
 - 知識庫外的題目（expect 為 null）：不應有任何片段通過門檻，否則算誤撈。
 
-用法：python3 eval/retrieval_eval.py [--top-k 4] [--threshold 0.5]
+- --max-gap：相對門檻，只保留與第一名分數差距在此範圍內的片段（對應 rag.retrieval.max-gap-from-top）。
+
+用法：python3 eval/retrieval_eval.py [--top-k 4] [--threshold 0.4] [--max-gap 0.1]
 需要：Ollama（bge-m3）與 compose 中的 postgres 容器正在執行。
 """
 import argparse
@@ -34,7 +36,8 @@ def search(vector, top_k):
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--top-k", type=int, default=4)
-    ap.add_argument("--threshold", type=float, default=0.5)
+    ap.add_argument("--threshold", type=float, default=0.4)
+    ap.add_argument("--max-gap", type=float, default=None)
     args = ap.parse_args()
 
     questions = json.loads((pathlib.Path(__file__).parent / "questions.json").read_text(encoding="utf-8"))
@@ -45,6 +48,9 @@ def main():
     hits = answerable = clean = unanswerable = 0
     for q in questions:
         results = [(s, c) for s, c in search(embed(q["question"]), args.top_k) if s >= args.threshold]
+        if args.max_gap is not None and results:
+            top = max(s for s, _ in results)
+            results = [(s, c) for s, c in results if s >= top - args.max_gap]
         best = max((s for s, _ in results), default=0)
         if q["expect"] is None:
             unanswerable += 1

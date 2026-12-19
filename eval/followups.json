@@ -1,0 +1,8 @@
+[
+  {"first": "退貨的運費誰要付？", "followup": "那如果是瑕疵品呢？", "expect_source": "退貨政策.txt"},
+  {"first": "信用卡退款要多久？", "followup": "那轉帳付款呢？", "expect_source": "退貨政策.txt"},
+  {"first": "特休要提前幾天申請？", "followup": "那病假呢？", "expect_source": "員工手冊.pdf"},
+  {"first": "出差費用要幾天內報帳？", "followup": "超過一萬元要誰簽核？", "expect_source": "員工手冊.pdf"},
+  {"first": "李慶寶在奔騰科技做了什麼？", "followup": "那他在雷火呢？", "expect_source": "李慶寶_履歷_2026.pdf"},
+  {"first": "李慶寶的學歷是什麼？", "followup": "他目前幾年級？", "expect_source": "李慶寶_履歷_2026.pdf"}
+]

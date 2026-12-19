@@ -48,6 +48,7 @@ rag:
   retrieval:
     top-k: 4
     similarity-threshold: 0.4   # 依 eval/retrieval_eval.py 評估結果選定
+    max-gap-from-top: 0.15   # 相對門檻：只保留與第一名分數差距在此範圍內的片段；0.1 會漏掉需要的片段
 
 management:
   endpoints:

@@ -26,13 +26,14 @@ public class ChatController {
 
     public record ChatRequest(@NotBlank String question, @NotBlank String conversationId) {}
 
-    public record ChatResponse(String answer, List<String> sources) {}
+    /** retrievalQuery：實際拿去檢索的問題，追問時為改寫後的版本，方便確認改寫結果。 */
+    public record ChatResponse(String answer, List<String> sources, String retrievalQuery) {}
 
     /** 一次回傳完整答案，並附上檢索到的來源文件（引用溯源）。 */
     @PostMapping
     public ChatResponse chat(@Valid @RequestBody ChatRequest request) {
         ChatService.Answer answer = chatService.ask(request.conversationId(), request.question());
-        return new ChatResponse(answer.text(), answer.sources());
+        return new ChatResponse(answer.text(), answer.sources(), answer.retrievalQuery());
     }
 
     /**

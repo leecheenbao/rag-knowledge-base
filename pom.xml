@@ -73,6 +73,11 @@
             <groupId>org.springframework.ai</groupId>
             <artifactId>spring-ai-vector-store-advisor</artifactId>
         </dependency>
+        <!-- RAG 模組化元件：查詢改寫（CompressionQueryTransformer）等 -->
+        <dependency>
+            <groupId>org.springframework.ai</groupId>
+            <artifactId>spring-ai-rag</artifactId>
+        </dependency>
         <!-- 文件解析：PDF / Word / HTML 等 -->
         <dependency>
             <groupId>org.springframework.ai</groupId>

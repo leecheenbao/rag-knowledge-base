@@ -4,6 +4,8 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import java.util.List;
@@ -15,7 +17,11 @@ import org.springframework.ai.chat.client.ChatClient;
 import org.springframework.ai.chat.client.advisor.vectorstore.QuestionAnswerAdvisor;
 import org.springframework.ai.chat.memory.ChatMemory;
 import org.springframework.ai.chat.memory.MessageWindowChatMemory;
+import org.mockito.ArgumentCaptor;
 import org.springframework.ai.chat.messages.AssistantMessage;
+import org.springframework.ai.chat.messages.UserMessage;
+import org.springframework.ai.rag.Query;
+import org.springframework.ai.rag.preretrieval.query.transformation.QueryTransformer;
 import org.springframework.ai.chat.model.ChatModel;
 import org.springframework.ai.chat.model.ChatResponse;
 import org.springframework.ai.chat.model.Generation;
@@ -31,6 +37,7 @@ class ChatServiceTest {
 
     private final ChatMemory memory = MessageWindowChatMemory.builder().build();
     private final VectorStore vectorStore = mock(VectorStore.class);
+    private final QueryTransformer rewriter = mock(QueryTransformer.class);
 
     /**
      * 為什麼重要：模型呼叫失敗（模型未下載、服務斷線）時，問題若仍被寫入記憶，
@@ -103,11 +110,54 @@ class ChatServiceTest {
         assertThat(service.ask("u1", "年終獎金幾個月？").sources()).isEmpty();
     }
 
+    /**
+     * 為什麼重要：「那如果是瑕疵品呢？」這種追問本身沒有主題，直接拿去檢索會撈到不相關的文件。
+     * 有對話歷史時，必須用改寫後的獨立問題去檢索；但記憶裡要留使用者的原話，對話紀錄才真實。
+     */
+    @Test
+    void followUpIsRewrittenBeforeRetrievalButMemoryKeepsOriginalQuestion() {
+        memory.add("u1", List.of(new UserMessage("退貨的運費誰要付？"), new AssistantMessage("非瑕疵品需自付。")));
+        when(rewriter.transform(any(Query.class))).thenReturn(new Query("瑕疵品退貨的運費由誰負擔？"));
+        retrieves(new Document("因商品瑕疵退貨，運費由本公司負擔", Map.of(DocumentIngestionService.SOURCE_KEY, "退貨政策.txt")));
+        ChatService service = serviceWith(modelReplying("由公司負擔。"));
+
+        ChatService.Answer answer = service.ask("u1", "那如果是瑕疵品呢？");
+
+        ArgumentCaptor<SearchRequest> search = ArgumentCaptor.forClass(SearchRequest.class);
+        verify(vectorStore).similaritySearch(search.capture());
+        assertThat(search.getValue().getQuery()).isEqualTo("瑕疵品退貨的運費由誰負擔？");
+        assertThat(answer.retrievalQuery()).isEqualTo("瑕疵品退貨的運費由誰負擔？");
+        assertThat(memory.get("u1")).extracting(m -> m.getText()).contains("那如果是瑕疵品呢？");
+    }
+
+    /** 為什麼重要：第一題沒有上下文可用，改寫只會多花一次模型呼叫（本機約數秒）。 */
+    @Test
+    void firstQuestionIsNotRewritten() {
+        ChatService service = serviceWith(modelReplying("三個工作天前。"));
+
+        ChatService.Answer answer = service.ask("u1", "特休要提前幾天申請？");
+
+        verify(rewriter, never()).transform(any());
+        assertThat(answer.retrievalQuery()).isEqualTo("特休要提前幾天申請？");
+    }
+
+    /**
+     * 為什麼重要：模型有時在正確答案後面補一句「知識庫中沒有相關資料的部分則不予回答」，
+     * 若因此判定為查無資料而清空來源，使用者就看不到正確答案的出處。
+     */
+    @Test
+    void answerMentioningNoAnswerPhraseLaterStillKeepsSources() {
+        retrieves(new Document("轉帳付款退款約需七個工作天", Map.of(DocumentIngestionService.SOURCE_KEY, "退貨政策.txt")));
+        ChatService service = serviceWith(modelReplying("約需七個工作天。" + ChatService.NO_ANSWER + "的部分則不予回答。"));
+
+        assertThat(service.ask("u1", "轉帳退款要多久？").sources()).containsExactly("退貨政策.txt");
+    }
+
     private ChatService serviceWith(ChatModel model) {
         ChatClient client = ChatClient.builder(model)
                 .defaultAdvisors(QuestionAnswerAdvisor.builder(vectorStore).build())
                 .build();
-        return new ChatService(client, memory);
+        return new ChatService(client, memory, rewriter);
     }
 
     private void retrieves(Document... docs) {

@@ -9,6 +9,7 @@ import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 
 import com.paul.rag.chat.ChatService;
+import com.paul.rag.retrieval.RelativeScoreVectorStore;
 
 @Configuration
 public class AiConfig {
@@ -27,11 +28,12 @@ public class AiConfig {
     ChatClient chatClient(ChatClient.Builder builder,
                           VectorStore vectorStore,
                           @Value("${rag.retrieval.top-k}") int topK,
-                          @Value("${rag.retrieval.similarity-threshold}") double threshold) {
+                          @Value("${rag.retrieval.similarity-threshold}") double threshold,
+                          @Value("${rag.retrieval.max-gap-from-top}") double maxGapFromTop) {
         return builder
                 .defaultSystem(SYSTEM_PROMPT)
                 .defaultAdvisors(
-                        QuestionAnswerAdvisor.builder(vectorStore)
+                        QuestionAnswerAdvisor.builder(new RelativeScoreVectorStore(vectorStore, maxGapFromTop))
                                 .searchRequest(SearchRequest.builder()
                                         .topK(topK)
                                         .similarityThreshold(threshold)
