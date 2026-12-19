@@ -1,5 +1,7 @@
 package com.paul.rag.config;
 
+import java.time.Duration;
+
 import org.springframework.ai.chat.client.ChatClient;
 import org.springframework.ai.chat.client.advisor.vectorstore.QuestionAnswerAdvisor;
 import org.springframework.ai.vectorstore.SearchRequest;
@@ -9,7 +11,9 @@ import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 
 import com.paul.rag.chat.ChatService;
+import com.paul.rag.retrieval.HttpReranker;
 import com.paul.rag.retrieval.RelativeScoreVectorStore;
+import com.paul.rag.retrieval.RerankingVectorStore;
 
 @Configuration
 public class AiConfig {
@@ -29,11 +33,22 @@ public class AiConfig {
                           VectorStore vectorStore,
                           @Value("${rag.retrieval.top-k}") int topK,
                           @Value("${rag.retrieval.similarity-threshold}") double threshold,
-                          @Value("${rag.retrieval.max-gap-from-top}") double maxGapFromTop) {
+                          @Value("${rag.retrieval.max-gap-from-top}") double maxGapFromTop,
+                          @Value("${rag.rerank.enabled}") boolean rerankEnabled,
+                          @Value("${rag.rerank.base-url}") String rerankUrl,
+                          @Value("${rag.rerank.candidates}") int candidates,
+                          @Value("${rag.rerank.min-score}") double minRerankScore,
+                          @Value("${rag.rerank.timeout}") Duration rerankTimeout) {
+        // 不啟用 rerank、或 rerank 服務無法使用時：向量分數＋相對門檻
+        VectorStore retrieval = new RelativeScoreVectorStore(vectorStore, maxGapFromTop);
+        if (rerankEnabled) {
+            retrieval = new RerankingVectorStore(vectorStore, new HttpReranker(rerankUrl, rerankTimeout),
+                    candidates, minRerankScore, retrieval);
+        }
         return builder
                 .defaultSystem(SYSTEM_PROMPT)
                 .defaultAdvisors(
-                        QuestionAnswerAdvisor.builder(new RelativeScoreVectorStore(vectorStore, maxGapFromTop))
+                        QuestionAnswerAdvisor.builder(retrieval)
                                 .searchRequest(SearchRequest.builder()
                                         .topK(topK)
                                         .similarityThreshold(threshold)

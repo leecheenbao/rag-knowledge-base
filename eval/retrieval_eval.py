@@ -5,8 +5,12 @@
 
 - --max-gap：相對門檻，只保留與第一名分數差距在此範圍內的片段（對應 rag.retrieval.max-gap-from-top）。
 
+- --rerank：兩階段檢索，先以向量撈 --candidates 個候選，再交給 rerank 服務重新打分，
+  取分數達 --min-score 的前 top-k 個（對應 rag.rerank.*）。此時印出的分數是 rerank 分數。
+
 用法：python3 eval/retrieval_eval.py [--top-k 4] [--threshold 0.4] [--max-gap 0.1]
-需要：Ollama（bge-m3）與 compose 中的 postgres 容器正在執行。
+      python3 eval/retrieval_eval.py --rerank [--candidates 10] [--min-score 0.02]
+需要：Ollama（bge-m3）與 compose 中的 postgres 容器正在執行；--rerank 另需 reranker/app.py。
 """
 import argparse
 import json
@@ -15,6 +19,7 @@ import subprocess
 import urllib.request
 
 OLLAMA = "http://localhost:11434/api/embed"
+RERANK = "http://localhost:8082/rerank"
 MODEL = "bge-m3"
 PG = ["docker", "exec", "-i", "rag-knowledge-base-postgres-1", "psql", "-U", "rag", "-d", "rag", "-tA", "-F", "\t"]
 
@@ -24,6 +29,13 @@ def embed(text):
                                  headers={"Content-Type": "application/json"})
     with urllib.request.urlopen(req) as resp:
         return json.load(resp)["embeddings"][0]
+
+
+def rerank(query, results):
+    req = urllib.request.Request(RERANK, data=json.dumps({"query": query, "texts": [c for _, c in results]}).encode(),
+                                 headers={"Content-Type": "application/json"})
+    with urllib.request.urlopen(req) as resp:
+        return [(r["score"], results[r["index"]][1]) for r in json.load(resp)]
 
 
 def search(vector, top_k):
@@ -38,6 +50,9 @@ def main():
     ap.add_argument("--top-k", type=int, default=4)
     ap.add_argument("--threshold", type=float, default=0.4)
     ap.add_argument("--max-gap", type=float, default=None)
+    ap.add_argument("--rerank", action="store_true")
+    ap.add_argument("--candidates", type=int, default=10)
+    ap.add_argument("--min-score", type=float, default=0.02)
     args = ap.parse_args()
 
     questions = json.loads((pathlib.Path(__file__).parent / "questions.json").read_text(encoding="utf-8"))
@@ -47,7 +62,14 @@ def main():
 
     hits = answerable = clean = unanswerable = 0
     for q in questions:
-        results = [(s, c) for s, c in search(embed(q["question"]), args.top_k) if s >= args.threshold]
+        fetch = max(args.candidates, args.top_k) if args.rerank else args.top_k
+        results = [(s, c) for s, c in search(embed(q["question"]), fetch) if s >= args.threshold]
+        if args.rerank and results:
+            ranked = rerank(q["question"], results)
+            best_rerank = ranked[0][0]
+            results = [(s, c) for s, c in ranked if s >= args.min_score][:args.top_k]
+            if q["expect"] is None and not results:
+                print(f"   （{q['question']} rerank 最高 {best_rerank:.3f}）")
         if args.max_gap is not None and results:
             top = max(s for s, _ in results)
             results = [(s, c) for s, c in results if s >= top - args.max_gap]

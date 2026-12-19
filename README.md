@@ -10,6 +10,7 @@
 | LLM / Embedding | Ollama（`qwen2.5:7b` / 多語言 embedding `bge-m3`，1024 維），可換 OpenAI、通義千問 |
 | 業務資料庫 | MySQL 8.4：文件紀錄、對話記憶（JDBC） |
 | 向量資料庫 | PostgreSQL + pgvector（HNSW、cosine），獨立資料來源 |
+| Rerank | `BAAI/bge-reranker-v2-m3` cross-encoder（Python 小服務，API 相容 HuggingFace TEI） |
 | 文件解析 | Apache Tika（PDF、Word、TXT、HTML…） |
 | 部署 | Docker Compose |
 
@@ -20,7 +21,8 @@
                                                     └─► 文件紀錄 ─► MySQL                         │
                                                                                                 │
 提問 ─► ChatService ─► 讀取對話歷史（MySQL）                                                     │
-                    ─► QuestionAnswerAdvisor（檢索 top-k 片段）◄─────────────────────────────────┘
+                    ─► 有歷史時改寫追問 ─► 向量檢索 10 個候選 ◄──────────────────────────────────────┘
+                    ─► rerank 重新打分，取前 4 個（服務掛掉時改用向量分數＋相對門檻）
                     ─► LLM ─► 答案 + 引用來源 / SSE 串流
                     ─► 呼叫成功後才寫入對話歷史（MySQL）
 ```
@@ -30,6 +32,8 @@
 ```bash
 docker compose up -d mysql postgres  # MySQL（主機 3307 埠）與 pgvector
 ollama serve                         # 建議用本機版 Ollama（Mac 可用 GPU）；或 docker compose up -d ollama
+(cd reranker && python3.12 -m venv .venv && .venv/bin/pip install -r requirements.txt \
+  && .venv/bin/uvicorn app:app --port 8082)   # rerank 服務，首次啟動下載模型約 2.2GB；不啟動也能問答，只是不做 rerank
 mvn spring-boot:run                  # 首次啟動會自動下載模型（約 5GB）；8080 被占用時加 -Dspring-boot.run.arguments=--server.port=8081
 ```
 
@@ -101,6 +105,20 @@ python3 eval/retrieval_eval.py --threshold 0.4
 
 剩下 1 題（出差簽核）第一、二名差 0.145，落在 0.15 內；再收緊就會開始漏掉必要片段，要進一步改善需 rerank。
 
+### Rerank（兩階段檢索）
+
+向量檢索是把問題與片段「各自」轉成向量再比方向，只看得出主題像不像；cross-encoder 把問題與片段放在一起讀，能判斷片段是否真的回答了問題。做法是向量檢索先撈 10 個候選（召回），再由 `bge-reranker-v2-m3` 重新打分（精排），取分數達 `rag.rerank.min-score` 的前 4 個。
+
+| | 單題檢索命中 | 知識庫外正確拒答 | 追問來源只有正確文件 |
+|---|---|---|---|
+| 向量 + 相對門檻 0.15 | 11/11 | 0/2 | 5/6 |
+| **+ rerank** | **11/11** | **2/2** | **6/6** |
+
+- **min-score 選 0.02**：rerank 分數分得很開。最低的有效命中 0.075（奔騰科技），知識庫外問題的最高分只有 0.002；設 0.1 會漏掉 1 題。
+- **知識庫外問題終於擋得掉**：「年終獎金」「停車位」的向量分數約 0.51，任何向量門檻都擋不掉；rerank 給 0.002 以下。
+- **代價**：rerank 9 個片段約 2.2 秒（M4 GPU、fp16）。
+- **降級**：rerank 服務無法連線時記錄警告，改用向量分數＋相對門檻，問答不中斷；`rag.rerank.enabled: false` 可關閉。
+
 ## 路線圖
 
 - [x] 文件上傳、解析、切塊、向量化
@@ -118,7 +136,7 @@ python3 eval/retrieval_eval.py --threshold 0.4
 - [ ] Function Calling 工具（例如查詢資料庫、呼叫內部 API）
 - [ ] 多模型切換與負載平衡（Ollama / OpenAI / 通義千問）
 - [x] 相對分數門檻，排除分數遠低於第一名的片段
-- [ ] rerank 模型進一步提升來源精準度
+- [x] rerank（cross-encoder 兩階段檢索），服務無法使用時自動降級
 - [ ] 混合檢索（關鍵字 + 向量）
 - [ ] 文件更新／刪除時同步向量資料
 - [ ] 答案忠實度評估（目前 7B 模型偶有張冠李戴、夾雜簡體字）

@@ -49,6 +49,14 @@ rag:
     top-k: 4
     similarity-threshold: 0.4   # 依 eval/retrieval_eval.py 評估結果選定
     max-gap-from-top: 0.15   # 相對門檻：只保留與第一名分數差距在此範圍內的片段；0.1 會漏掉需要的片段
+  # 兩階段檢索：向量搜尋撈 candidates 個候選，再由 cross-encoder 重新打分，取分數達 min-score 的前 top-k 個
+  # 服務見 reranker/app.py；無法連線時自動改用上面的向量分數＋相對門檻
+  rerank:
+    enabled: true
+    base-url: http://localhost:8082
+    candidates: 10
+    min-score: 0.02   # 評估：最低的有效命中 0.075、知識庫外最高 0.002；0.1 會漏掉 1 題
+    timeout: 10s
 
 management:
   endpoints:
