@@ -58,6 +58,10 @@ curl -H "Content-Type: application/json" \
 
 # SSE 串流
 curl -N "http://localhost:8080/api/chat/stream?question=請假規定&conversationId=u1"
+
+# 工具助理（Function Calling：文件清單、日期、服務狀態）
+curl -H "Content-Type: application/json" -d '{"question":"距離 12 月 31 日還有幾天？"}' \
+     http://localhost:8080/api/assistant
 ```
 
 ## 檢索品質評估
@@ -179,6 +183,22 @@ pgvector 與 MySQL 沒有共同交易，所以操作順序安排成中途失敗�
 
 新增的 6 題以專有名詞提問（Zookeeper、Nacos、Jenkins、Swagger、Google OAuth、MongoDB），另加 1 題知識庫外的「有用過 Kafka 嗎？」確認保留規則不會誤撈。限制：檢索找到片段不代表一定答得出來，「李慶寶會用 Zookeeper 嗎？」仍回答查無資料，因為履歷只寫「接觸過」，嚴格的回答規則不把它當成「會用」。
 
+### Function Calling 工具助理
+
+知識庫檢索只能回答文件內容。「知識庫有哪些文件」「還有幾天」「服務正常嗎」這類問題要查資料庫、時鐘或內部 API。`/api/assistant` 讓模型依問題自行決定呼叫哪個工具（`AssistantTools`）：
+
+| 工具 | 資料來源 | 用途 |
+|---|---|---|
+| `listKnowledgeDocuments` | MySQL | 知識庫文件清單 |
+| `today` / `daysUntil` | 台北時區時鐘 | 今天日期、相差天數 |
+| `serviceStatus` | 內部 API（rerank `/health`、Ollama `/api/version`） | 相依服務是否正常 |
+
+設計取捨（都有實測依據）：
+
+- **與 RAG 問答分開**：把工具掛進 `/api/chat`，即使回答規則一字未改，忠實度評估也從 12/12 掉到 10/12（模型拒答後又補充推測），日期題偶爾不呼叫工具。7B 模型同時兼顧「嚴格依參考資料」與「主動呼叫工具」會互相干擾，所以分成兩個端點。
+- **計算交給程式**：模型心算 12/22 到 12/31 答 8 天（應為 9 天），所以加了 `daysUntil`。問題沒說年份時，模型會自己補成 2023 年，所以工具接受 `MM-dd`，由程式補今年。
+- **工具不拋例外**：服務連不上時回傳「無法連線」，讓模型據實回答，而不是讓整個請求失敗。
+
 ## 路線圖
 
 - [x] 文件上傳、解析、切塊、向量化
@@ -193,7 +213,7 @@ pgvector 與 MySQL 沒有共同交易，所以操作順序安排成中途失敗�
 - [x] 對話記憶 Redis 快取（write-through、TTL、Redis 失效時降級）與 MySQL 過期清理排程
 - [ ] 限流、熔斷、重試、逾時（Resilience4j）
 - [ ] 請求追蹤 ID 與 Prompt / 回應日誌溯源、敏感資料遮罩
-- [ ] Function Calling 工具（例如查詢資料庫、呼叫內部 API）
+- [x] Function Calling 工具助理（查詢資料庫、日期計算、呼叫內部 API 檢查服務狀態）
 - [ ] 多模型切換與負載平衡（Ollama / OpenAI / 通義千問）
 - [x] 相對分數門檻，排除分數遠低於第一名的片段
 - [x] rerank（cross-encoder 兩階段檢索），服務無法使用時自動降級
