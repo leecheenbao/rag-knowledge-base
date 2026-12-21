@@ -18,11 +18,14 @@ import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 
 import com.paul.rag.chat.ChatService;
+import com.paul.rag.resilience.CircuitBreakingReranker;
 import com.paul.rag.retrieval.HttpReranker;
 import com.paul.rag.retrieval.HybridVectorStore;
 import com.paul.rag.retrieval.KeywordSearch;
 import com.paul.rag.retrieval.RelativeScoreVectorStore;
+import com.paul.rag.retrieval.Reranker;
 import com.paul.rag.retrieval.RerankingVectorStore;
+import io.github.resilience4j.circuitbreaker.CircuitBreaker;
 
 @Configuration
 public class AiConfig {
@@ -75,7 +78,8 @@ public class AiConfig {
                           @Value("${rag.rerank.timeout}") Duration rerankTimeout,
                           @Value("${rag.hybrid.enabled}") boolean hybridEnabled,
                           @Value("${rag.hybrid.rare-term-min-idf}") double rareTermMinIdf,
-                          @Qualifier("vectorDataSource") DataSource vectorDataSource) {
+                          @Qualifier("vectorDataSource") DataSource vectorDataSource,
+                          CircuitBreaker rerankCircuitBreaker) {
         // 不啟用 rerank、或 rerank 服務無法使用時：向量分數＋相對門檻
         VectorStore retrieval = new RelativeScoreVectorStore(vectorStore, maxGapFromTop);
         if (rerankEnabled) {
@@ -87,7 +91,8 @@ public class AiConfig {
                 candidateSource = new HybridVectorStore(vectorStore, keywordSearch);
                 alwaysKeep = keywordSearch::exactRareTermMatch;
             }
-            retrieval = new RerankingVectorStore(candidateSource, new HttpReranker(rerankUrl, rerankTimeout),
+            Reranker reranker = new CircuitBreakingReranker(new HttpReranker(rerankUrl, rerankTimeout), rerankCircuitBreaker);
+            retrieval = new RerankingVectorStore(candidateSource, reranker,
                     candidates, minRerankScore, retrieval, alwaysKeep);
         }
         return builder

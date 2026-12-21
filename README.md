@@ -212,6 +212,32 @@ INFO [gw-demo-001] ChatService : 問答 conversation=tr-17427 ms=8418 question=�
 
 限制：對話記憶（MySQL、Redis）仍保存原文，因為追問改寫需要完整上下文。正式環境應另外處理保存期限與存取權限（目前 30 天清除）。
 
+### 限流、熔斷、重試、逾時
+
+先實測故障情境，再決定每一層放在哪裡。用假的 Ollama（回 503 或接受連線後不回應）與卡住的 rerank 注入故障：
+
+| 情境 | 加入前 | 加入後 |
+|---|---|---|
+| Ollama 一直回 503 | 280 秒後仍在重試（第 5 次，間隔 2s→10s→50s→3 分鐘） | 重試一次，1.96 秒回 503 |
+| Ollama 連續失敗 | 每個請求都要等重試用完 | 5 次失敗後熔斷，之後 0.01 秒回 `AI_CIRCUIT_OPEN`，不再打 Ollama |
+| Ollama 卡住不回應 | 無限期等待（沒有設定逾時） | 讀取逾時後回 503 |
+| rerank 卡住 | 每個請求先等 10 秒逾時才降級 | 5 次逾時後熔斷，直接降級為向量分數（實測 4.8s → 1.3s，答案不變） |
+| 單一 IP 狂送請求 | 全部進到模型 | 每分鐘 20 次，超過回 429＋`Retry-After` |
+
+| 機制 | 放在哪裡 | 為什麼 |
+|---|---|---|
+| 限流 | `RateLimitFilter`（Resilience4j RateLimiter，依 IP） | 只限會呼叫模型的 `/api/chat`、`/api/assistant`；用 `getRemoteAddr` 而非可偽造的 `X-Forwarded-For` |
+| 熔斷（模型） | `CircuitBreakerAdvisor`，透過 `ChatClientCustomizer` 掛在所有 ChatClient 最外層 | 問答、追問改寫、工具助理、檢索時的 embedding 都受保護；串流也適用 |
+| 熔斷（rerank） | `CircuitBreakingReranker` 包住 `HttpReranker` | 斷開時丟例外，沿用既有的降級路徑 |
+| 重試 | **Spring AI 內建 `spring.ai.retry`**，不另加 Resilience4j Retry | 兩層重試會讓次數相乘。Spring AI 的重試只包單次模型呼叫、只重試暫時性錯誤；Resilience4j 只能包整個問答（連改寫、檢索一起重做） |
+| 逾時 | HTTP 用戶端 `spring.http.clients.read-timeout`，不另加 TimeLimiter | 呼叫是同步的，TimeLimiter 需要改成非同步，逾時後原本的 HTTP 請求也不會被取消 |
+
+其他取捨：
+- `NonTransientAiException`（例如內容太長）不計入失敗率，否則幾個壞請求就會把所有人擋掉。
+- 實測發現 `spring.ai.retry.max-attempts` 實際是「重試次數」：設 2 會呼叫 3 次。
+- 限流狀態存在單一 JVM，多台部署要改用 Redis。
+- 評估腳本短時間內會送出超過 20 次請求，跑評估時請放寬限流：`--rag.resilience.rate-limit.limit=1000`。
+
 ## 路線圖
 
 - [x] 文件上傳、解析、切塊、向量化
@@ -224,7 +250,7 @@ INFO [gw-demo-001] ChatService : 問答 conversation=tr-17427 ms=8418 question=�
 - [x] 多語言 embedding（bge-m3）、中文斷句切塊、檢索命中率評估腳本
 - [x] 追問改寫（query rewriting）與追問檢索評估
 - [x] 對話記憶 Redis 快取（write-through、TTL、Redis 失效時降級）與 MySQL 過期清理排程
-- [ ] 限流、熔斷、重試、逾時（Resilience4j）
+- [x] 限流、熔斷（Resilience4j）、重試與逾時（Spring AI retry＋HTTP 逾時，以故障注入實測）
 - [x] 請求追蹤 ID（X-Request-Id、MDC）、問答日誌溯源與個資遮罩
 - [x] Function Calling 工具助理（查詢資料庫、日期計算、呼叫內部 API 檢查服務狀態）
 - [ ] 多模型切換與負載平衡（Ollama / OpenAI / 通義千問）

@@ -2,6 +2,7 @@ package com.paul.rag.chat;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import io.github.resilience4j.circuitbreaker.CallNotPermittedException;
 import org.springframework.ai.retry.NonTransientAiException;
 import org.springframework.ai.retry.TransientAiException;
 import org.springframework.http.HttpStatus;
@@ -26,9 +27,19 @@ public class ApiErrorHandler {
         return ResponseEntity.status(status).body(error);
     }
 
+    /** 熔斷中：不打模型、立即失敗，讓 Ollama 有時間恢復。 */
+    @ExceptionHandler(CallNotPermittedException.class)
+    public ResponseEntity<ApiError> handleCircuitOpen(CallNotPermittedException e) {
+        log.warn("熔斷中，拒絕請求：{}", e.getMessage());
+        return ResponseEntity.status(HttpStatus.SERVICE_UNAVAILABLE).body(describe(e));
+    }
+
     /** 串流錯誤會被 Spring AI 包成 IllegalStateException，所以往 cause 找出真正的 AI 例外。 */
     static ApiError describe(Throwable error) {
         Throwable e = rootAiCause(error);
+        if (e instanceof CallNotPermittedException) {
+            return new ApiError("AI_CIRCUIT_OPEN", "AI 服務近期失敗率過高，暫停接受請求，請稍後再試");
+        }
         if (e instanceof NonTransientAiException) {
             return new ApiError("AI_MODEL_ERROR", "AI 模型呼叫失敗（請確認模型已下載且名稱正確）：" + e.getMessage());
         }
@@ -41,7 +52,7 @@ public class ApiErrorHandler {
     private static Throwable rootAiCause(Throwable error) {
         for (Throwable e = error; e != null; e = e.getCause()) {
             if (e instanceof NonTransientAiException || e instanceof TransientAiException
-                    || e instanceof ResourceAccessException) {
+                    || e instanceof ResourceAccessException || e instanceof CallNotPermittedException) {
                 return e;
             }
         }

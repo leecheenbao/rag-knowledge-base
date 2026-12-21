@@ -19,7 +19,20 @@ spring:
   sql:
     init:
       mode: always   # 啟動時執行 schema.sql（CREATE TABLE IF NOT EXISTS）
+  http:
+    clients:
+      # Ollama 的 HTTP 逾時。沒設定時 Ollama 卡住，請求就無限期等待、佔住執行緒
+      connect-timeout: 3s
+      read-timeout: 60s
   ai:
+    # Spring AI 內建重試（唯一的重試層）。預設 10 次、間隔 2s×5 倍無上限，Ollama 回 503 時實測 280 秒才重試 5 次。
+    # max-attempts 實際是「重試次數」（實測設 2 會呼叫 3 次），設 1 ＝ 失敗後重試一次
+    retry:
+      max-attempts: 1
+      backoff:
+        initial-interval: 1s
+        multiplier: 2
+        max-interval: 2s
     model:
       decision: none   # Spring AI 2.1 預設會建立並下載 d1-omni 決策模型，本專案用不到
     ollama:
@@ -72,6 +85,16 @@ rag:
     candidates: 10
     min-score: 0.02   # 評估：最低的有效命中 0.075、知識庫外最高 0.002；0.1 會漏掉 1 題
     timeout: 10s
+  resilience:
+    rate-limit:          # 每個用戶端 IP，只限問答與工具助理（會呼叫模型的端點）
+      limit: 20
+      period: 1m
+    llm:                 # 最近 10 次呼叫失敗率達 50% 就斷開 30 秒
+      failure-rate: 50
+      open-duration: 30s
+    rerank:              # rerank 斷開期間直接降級為向量分數
+      failure-rate: 50
+      open-duration: 60s
 
 management:
   endpoints:
