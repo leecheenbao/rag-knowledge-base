@@ -10,6 +10,12 @@ spring:
     url: jdbc:mysql://localhost:3307/rag?characterEncoding=utf8&connectionTimeZone=SERVER   # 依 MySQL 伺服器時區換算，避免時間差 8 小時
     username: rag
     password: rag
+  # 對話記憶快取；連不上時記錄警告並直接讀寫 MySQL
+  data:
+    redis:
+      host: localhost
+      port: 6379
+      timeout: 1s
   sql:
     init:
       mode: always   # 啟動時執行 schema.sql（CREATE TABLE IF NOT EXISTS）
@@ -34,6 +40,10 @@ spring:
             initialize-schema: always   # 自動建立 SPRING_AI_CHAT_MEMORY 資料表
 
 rag:
+  memory:
+    cache-ttl: 30m          # Redis 快取：對話閒置超過此時間就從快取移除（每次讀寫都會重新計時）
+    retention: 30d          # MySQL：對話最後一則訊息超過此時間即刪除
+    cleanup-cron: "0 0 3 * * *"   # 每天凌晨 3 點清理
   vector:
     dimensions: 1024   # 需與 embedding 模型輸出維度一致（bge-m3 = 1024）
     # 向量資料來源：PostgreSQL + pgvector

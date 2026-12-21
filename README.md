@@ -9,6 +9,7 @@
 | 框架 | Java 17、Spring Boot 4.2、Spring AI 2.1 |
 | LLM / Embedding | Ollama（`qwen2.5:7b` / 多語言 embedding `bge-m3`，1024 維），可換 OpenAI、通義千問 |
 | 業務資料庫 | MySQL 8.4：文件紀錄、對話記憶（JDBC） |
+| 快取 | Redis 7：對話記憶快取（TTL 30 分鐘），MySQL 仍是唯一資料來源 |
 | 向量資料庫 | PostgreSQL + pgvector（HNSW、cosine），獨立資料來源 |
 | Rerank | `BAAI/bge-reranker-v2-m3` cross-encoder（Python 小服務，API 相容 HuggingFace TEI） |
 | 文件解析 | Apache Tika（PDF、Word、TXT、HTML…） |
@@ -30,7 +31,7 @@
 ## 快速開始
 
 ```bash
-docker compose up -d mysql postgres  # MySQL（主機 3307 埠）與 pgvector
+docker compose up -d mysql postgres redis  # MySQL（主機 3307 埠）、pgvector、Redis
 ollama serve                         # 建議用本機版 Ollama（Mac 可用 GPU）；或 docker compose up -d ollama
 (cd reranker && python3.12 -m venv .venv && .venv/bin/pip install -r requirements.txt \
   && .venv/bin/uvicorn app:app --port 8082)   # rerank 服務，首次啟動下載模型約 2.2GB；不啟動也能問答，只是不做 rerank
@@ -132,6 +133,22 @@ python3 eval/retrieval_eval.py --threshold 0.4
 - **範本是比出來的**：用固定的檢索結果直接呼叫模型，一次比較多個版本。只叫模型「找不到就拒答」會過度拒答（有答案題掉到 4/7）；有效的是規則放在資料前、問題放最後，先要它找出相關句子並說明「答案不必和問題用字相同」，再加上「每條規定只適用於所在章節」。
 - **限制**：題目少（12 題）且範本是在這組題目上挑出來的，有過度貼合的風險；換模型或換文件要重新評估。追問改寫偶爾仍會輸出簡體字，目前不影響檢索結果。
 
+## 對話記憶：Redis 快取與過期清理
+
+每次提問都要讀出整段對話歷史（改寫追問、組 prompt 各一次），寫入時再讀一次。對話記憶因此在 MySQL 外包一層 Redis 快取（`CachedChatMemoryRepository`）：
+
+- **讀**：先查 Redis，沒有才查 MySQL 並回填；**寫**：先寫 MySQL，成功後更新 Redis。進行中的對話，讀取都不必查資料庫。
+- **快取過期**：每段對話一個 key，每次讀寫都重設 30 分鐘 TTL，閒置的對話自動移出快取。
+- **資料過期清理**：`ChatMemoryCleanup` 每天凌晨 3 點刪除 MySQL 中最後一則訊息超過 30 天的對話，並清掉對應快取。
+- **Redis 掛掉**：記錄警告，直接讀寫 MySQL，問答不中斷（實測 Redis 停機時照常回答）。
+
+**實測抓到的資料遺失問題**：Spring AI 寫入對話記憶時，是「讀出歷史＋新一輪」**整段覆蓋** MySQL。Redis 短暫失聯時，那一輪只寫進 MySQL，快取還是舊的；恢復後若讀到舊快取，下一輪就會用舊歷史覆蓋 MySQL，失聯期間的對話被刪掉（實測 6 則變回 6 則而不是 8 則）。處理方式：
+
+1. Redis 設定為不寫入磁碟，重啟後一定是空的。
+2. 某段對話的快取更新失敗後，記錄在應用程式記憶體中，之後該對話一律略過快取讀 MySQL，直到快取再次更新成功。
+
+限制：第 2 點只在單一應用程式實例內有效，多台共用 Redis 時需改用版本號等機制。
+
 ## 路線圖
 
 - [x] 文件上傳、解析、切塊、向量化
@@ -143,7 +160,7 @@ python3 eval/retrieval_eval.py --threshold 0.4
 - [x] AI 服務錯誤轉為明確錯誤碼（502 / 503），串流錯誤以 SSE `event: error` 送出
 - [x] 多語言 embedding（bge-m3）、中文斷句切塊、檢索命中率評估腳本
 - [x] 追問改寫（query rewriting）與追問檢索評估
-- [ ] 對話記憶加上 Redis 快取與過期清理
+- [x] 對話記憶 Redis 快取（write-through、TTL、Redis 失效時降級）與 MySQL 過期清理排程
 - [ ] 限流、熔斷、重試、逾時（Resilience4j）
 - [ ] 請求追蹤 ID 與 Prompt / 回應日誌溯源、敏感資料遮罩
 - [ ] Function Calling 工具（例如查詢資料庫、呼叫內部 API）

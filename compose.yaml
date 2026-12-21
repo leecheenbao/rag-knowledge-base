@@ -22,6 +22,15 @@ services:
     volumes:
       - pgdata:/var/lib/postgresql/data
 
+  # 對話記憶快取（MySQL 仍是唯一資料來源，Redis 掛掉時直接讀 MySQL）
+  redis:
+    image: redis:7.4-alpine
+    # 純快取，不寫入磁碟：重啟後一定是空的。若保留重啟前的舊快取，可能讀到過期的對話，
+    # 而對話記憶寫入時會整段覆蓋 MySQL，等於把停機期間的對話刪掉。
+    command: ["redis-server", "--save", "", "--appendonly", "no"]
+    ports:
+      - "6379:6379"
+
   ollama:
     image: ollama/ollama:latest
     ports:
