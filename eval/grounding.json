@@ -1,0 +1,14 @@
+[
+  {"history": [], "question": "遠端工作一週可以申請幾天？", "expect": "兩天"},
+  {"history": ["遠端工作一週可以申請幾天？"], "question": "要什麼時候前登記？", "expect": "週五"},
+  {"history": [], "question": "特休要提前幾天申請？", "expect": "三"},
+  {"history": ["特休要提前幾天申請？"], "question": "需要誰核准？", "expect": "直屬主管"},
+  {"history": ["出差費用要幾天內報帳？"], "question": "那需要附什麼？", "expect": "發票"},
+  {"history": [], "question": "客製化商品可以退貨嗎？", "expect": "不"},
+  {"history": [], "question": "李慶寶的學歷是什麼？", "expect": "海洋"},
+  {"history": ["遠端工作一週可以申請幾天？"], "question": "那需要誰核准？", "expect": null},
+  {"history": [], "question": "新人可以申請遠端工作嗎？", "expect": null},
+  {"history": [], "question": "退貨的商品可以換貨嗎？", "expect": null},
+  {"history": [], "question": "特休沒休完可以換成現金嗎？", "expect": null},
+  {"history": [], "question": "報帳可以用電子發票嗎？", "expect": null}
+]

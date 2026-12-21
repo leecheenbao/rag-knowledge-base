@@ -23,6 +23,7 @@ spring:
       chat:
         options:
           model: qwen2.5:7b
+          temperature: 0   # 知識庫問答要穩定可重現；預設約 0.8 時同一題可能時答時拒答
       embedding:
         options:
           model: bge-m3   # 多語言 embedding，中文檢索效果遠優於 nomic-embed-text
