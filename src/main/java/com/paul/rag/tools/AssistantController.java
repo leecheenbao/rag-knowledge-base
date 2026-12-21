@@ -1,6 +1,9 @@
 package com.paul.rag.tools;
 
+import com.paul.rag.trace.SensitiveDataMasker;
 import jakarta.validation.Valid;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import jakarta.validation.constraints.NotBlank;
 import org.springframework.ai.chat.client.ChatClient;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -25,6 +28,8 @@ public class AssistantController {
             工具無法回答的問題，回答「這個問題請改用知識庫問答 /api/chat」。
             """;
 
+    private static final Logger log = LoggerFactory.getLogger(AssistantController.class);
+
     private final ChatClient chatClient;
 
     /** ChatClient.Builder 是 prototype bean，這裡拿到的是獨立的一份，不會影響 RAG 問答的設定。 */
@@ -38,6 +43,10 @@ public class AssistantController {
 
     @PostMapping
     public AssistantResponse ask(@Valid @RequestBody AssistantRequest request) {
-        return new AssistantResponse(chatClient.prompt().user(request.question()).call().content());
+        long start = System.currentTimeMillis();
+        String answer = chatClient.prompt().user(request.question()).call().content();
+        log.info("工具助理 ms={} question=「{}」 answer=「{}」", System.currentTimeMillis() - start,
+                SensitiveDataMasker.mask(request.question()), SensitiveDataMasker.mask(answer));
+        return new AssistantResponse(answer);
     }
 }

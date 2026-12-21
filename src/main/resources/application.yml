@@ -78,3 +78,8 @@ management:
     web:
       exposure:
         include: health,info
+
+logging:
+  pattern:
+    # 每行日誌帶上請求追蹤 ID（TraceIdFilter），排程等非請求的日誌為空
+    level: "%5p [%X{traceId:-}]"

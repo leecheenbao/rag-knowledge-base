@@ -5,8 +5,11 @@ import java.util.Map;
 import java.util.Objects;
 
 import com.paul.rag.ingest.DocumentIngestionService;
+import com.paul.rag.trace.SensitiveDataMasker;
+import com.paul.rag.trace.TraceIdFilter;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.slf4j.MDC;
 import org.springframework.ai.chat.client.ChatClient;
 import org.springframework.ai.chat.client.ChatClientResponse;
 import org.springframework.ai.chat.client.advisor.vectorstore.QuestionAnswerAdvisor;
@@ -53,6 +56,7 @@ public class ChatService {
     public record Answer(String text, List<String> sources, String retrievalQuery) {}
 
     public Answer ask(String conversationId, String question) {
+        long start = System.currentTimeMillis();
         List<Message> history = chatMemory.get(conversationId);
         String retrievalQuery = standalone(question, history);
 
@@ -64,24 +68,62 @@ public class ChatService {
 
         String text = response.chatResponse().getResult().getOutput().getText();
         remember(conversationId, question, text);
+        logExchange(conversationId, question, retrievalQuery, chunksOf(response), text, start);
         return new Answer(text, isNoAnswer(text) ? List.of() : sourcesOf(response), retrievalQuery);
     }
 
     /** 串流完整結束才寫入記憶；中途出錯（包含改寫失敗）則不寫入。 */
     public Flux<String> stream(String conversationId, String question) {
+        long start = System.currentTimeMillis();
         StringBuilder full = new StringBuilder();
+        String[] retrievalQuery = {question};
+        // 串流在其他執行緒執行，MDC 不會跟過去；在請求執行緒先取出追蹤 ID，寫日誌時再放回去
+        String traceId = MDC.get(TraceIdFilter.MDC_KEY);
         return Flux.defer(() -> {
-                    List<Message> history = chatMemory.get(conversationId);
-                    return chatClient.prompt()
-                            .messages(history)
-                            .user(standalone(question, history))
-                            .stream()
-                            .content();
+                    try (var ignored = MDC.putCloseable(TraceIdFilter.MDC_KEY, traceId)) {
+                        List<Message> history = chatMemory.get(conversationId);
+                        retrievalQuery[0] = standalone(question, history);
+                        return chatClient.prompt()
+                                .messages(history)
+                                .user(retrievalQuery[0])
+                                .stream()
+                                .content();
+                    }
                 })
                 // 改寫是阻塞式的模型呼叫，不能佔用 Reactor 的事件執行緒
                 .subscribeOn(Schedulers.boundedElastic())
                 .doOnNext(full::append)
-                .doOnComplete(() -> remember(conversationId, question, full.toString()));
+                .doOnComplete(() -> {
+                    remember(conversationId, question, full.toString());
+                    try (var ignored = MDC.putCloseable(TraceIdFilter.MDC_KEY, traceId)) {
+                        // 串流模式拿不到檢索結果的 context，片段欄位記為 -
+                        logExchange(conversationId, question, retrievalQuery[0], "-", full.toString(), start);
+                    }
+                });
+    }
+
+    /**
+     * 每次問答一行日誌，用追蹤 ID 串起「問題 → 檢索用的問題 → 交給模型的片段 → 答案」，
+     * 回答有誤時可以判斷是檢索沒找到、還是模型沒照資料回答。個資先遮罩。
+     */
+    private static void logExchange(String conversationId, String question, String retrievalQuery,
+                                    String chunks, String answer, long start) {
+        log.info("問答 conversation={} ms={} question=「{}」 retrieval=「{}」 chunks={} answer=「{}」",
+                conversationId, System.currentTimeMillis() - start, SensitiveDataMasker.mask(question),
+                SensitiveDataMasker.mask(retrievalQuery), chunks, SensitiveDataMasker.mask(answer));
+    }
+
+    /** 交給模型的片段：來源檔名＋片段 id 前 8 碼，可回頭到 vector_store 查原文。 */
+    @SuppressWarnings("unchecked")
+    private static String chunksOf(ChatClientResponse response) {
+        Object docs = response.context().get(QuestionAnswerAdvisor.RETRIEVED_DOCUMENTS);
+        if (!(docs instanceof List<?> list)) {
+            return "[]";
+        }
+        return ((List<Document>) list).stream()
+                .map(d -> d.getMetadata().get(DocumentIngestionService.SOURCE_KEY) + "#" + d.getId().substring(0, 8))
+                .toList()
+                .toString();
     }
 
     /** 沒有歷史就是第一題，直接用原問題，省下一次模型呼叫。 */
@@ -90,7 +132,7 @@ public class ChatService {
             return question;
         }
         String rewritten = queryTransformer.transform(new Query(question, history, Map.of())).text();
-        log.info("追問改寫：「{}」→「{}」", question, rewritten);
+        log.info("追問改寫：「{}」→「{}」", SensitiveDataMasker.mask(question), SensitiveDataMasker.mask(rewritten));
         return rewritten;
     }
 
