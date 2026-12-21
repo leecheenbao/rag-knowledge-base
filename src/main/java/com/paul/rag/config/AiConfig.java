@@ -1,18 +1,26 @@
 package com.paul.rag.config;
 
 import java.time.Duration;
+import java.util.function.Function;
+import java.util.function.Predicate;
+
+import javax.sql.DataSource;
 
 import org.springframework.ai.chat.client.ChatClient;
 import org.springframework.ai.chat.client.advisor.vectorstore.QuestionAnswerAdvisor;
 import org.springframework.ai.chat.prompt.PromptTemplate;
+import org.springframework.ai.document.Document;
 import org.springframework.ai.vectorstore.SearchRequest;
 import org.springframework.ai.vectorstore.VectorStore;
+import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 
 import com.paul.rag.chat.ChatService;
 import com.paul.rag.retrieval.HttpReranker;
+import com.paul.rag.retrieval.HybridVectorStore;
+import com.paul.rag.retrieval.KeywordSearch;
 import com.paul.rag.retrieval.RelativeScoreVectorStore;
 import com.paul.rag.retrieval.RerankingVectorStore;
 
@@ -64,12 +72,23 @@ public class AiConfig {
                           @Value("${rag.rerank.base-url}") String rerankUrl,
                           @Value("${rag.rerank.candidates}") int candidates,
                           @Value("${rag.rerank.min-score}") double minRerankScore,
-                          @Value("${rag.rerank.timeout}") Duration rerankTimeout) {
+                          @Value("${rag.rerank.timeout}") Duration rerankTimeout,
+                          @Value("${rag.hybrid.enabled}") boolean hybridEnabled,
+                          @Value("${rag.hybrid.rare-term-min-idf}") double rareTermMinIdf,
+                          @Qualifier("vectorDataSource") DataSource vectorDataSource) {
         // 不啟用 rerank、或 rerank 服務無法使用時：向量分數＋相對門檻
         VectorStore retrieval = new RelativeScoreVectorStore(vectorStore, maxGapFromTop);
         if (rerankEnabled) {
-            retrieval = new RerankingVectorStore(vectorStore, new HttpReranker(rerankUrl, rerankTimeout),
-                    candidates, minRerankScore, retrieval);
+            // 候選來源：混合檢索（向量＋關鍵字，RRF 合併）或只用向量
+            VectorStore candidateSource = vectorStore;
+            Function<String, Predicate<Document>> alwaysKeep = query -> doc -> false;
+            if (hybridEnabled) {
+                KeywordSearch keywordSearch = new KeywordSearch(vectorDataSource, rareTermMinIdf);
+                candidateSource = new HybridVectorStore(vectorStore, keywordSearch);
+                alwaysKeep = keywordSearch::exactRareTermMatch;
+            }
+            retrieval = new RerankingVectorStore(candidateSource, new HttpReranker(rerankUrl, rerankTimeout),
+                    candidates, minRerankScore, retrieval, alwaysKeep);
         }
         return builder
                 .defaultSystem(SYSTEM_PROMPT)

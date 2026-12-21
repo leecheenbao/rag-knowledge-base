@@ -2,6 +2,8 @@ package com.paul.rag.retrieval;
 
 import java.util.Comparator;
 import java.util.List;
+import java.util.function.Function;
+import java.util.function.Predicate;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -29,14 +31,19 @@ public class RerankingVectorStore implements VectorStore {
     private final int candidates;
     private final double minScore;
     private final VectorStore fallback;
+    private final Function<String, Predicate<Document>> alwaysKeep;
 
+    /**
+     * @param alwaysKeep 依問題產生「即使 rerank 分數低也要保留」的判斷，例如片段完整包含問題中的罕見專有名詞
+     */
     public RerankingVectorStore(VectorStore delegate, Reranker reranker, int candidates, double minScore,
-                                VectorStore fallback) {
+                                VectorStore fallback, Function<String, Predicate<Document>> alwaysKeep) {
         this.delegate = delegate;
         this.reranker = reranker;
         this.candidates = candidates;
         this.minScore = minScore;
         this.fallback = fallback;
+        this.alwaysKeep = alwaysKeep;
     }
 
     @Override
@@ -55,8 +62,9 @@ public class RerankingVectorStore implements VectorStore {
             return fallback.similaritySearch(request);
         }
 
+        Predicate<Document> keep = alwaysKeep.apply(request.getQuery());
         return ranks.stream()
-                .filter(r -> r.score() >= minScore)
+                .filter(r -> r.score() >= minScore || keep.test(found.get(r.index())))
                 .sorted(Comparator.comparingDouble(Reranker.Rank::score).reversed())
                 .limit(request.getTopK())
                 .map(r -> found.get(r.index()).mutate().score(r.score()).build())

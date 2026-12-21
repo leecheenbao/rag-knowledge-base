@@ -1,15 +1,82 @@
 [
-  {"question": "李慶寶在雷火科技負責哪些工作？", "expect": "體育 APP"},
-  {"question": "李慶寶在雷火科技如何優化彩票系統？", "expect": "彩票系統主備"},
-  {"question": "李慶寶的學歷是什麼？", "expect": "海洋大學"},
-  {"question": "李慶寶在奔騰科技做了什麼？", "expect": "爬蟲"},
-  {"question": "李慶寶在量算科技開發了什麼權限機制？", "expect": "RBAC"},
-  {"question": "健康管理系統整合了哪種第三方登入？", "expect": "Google OAuth"},
-  {"question": "李慶寶在軍中擔任什麼職務？", "expect": "台長"},
-  {"question": "李慶寶會使用哪些 AI 開發工具？", "expect": "Claude Code"},
-  {"question": "出差費用要幾天內報帳？", "expect": "十四天"},
-  {"question": "遠端工作一週可以申請幾天？", "expect": "兩天"},
-  {"question": "到職滿一年有幾天特休？", "expect": "七天"},
-  {"question": "公司的年終獎金是幾個月？", "expect": null},
-  {"question": "公司停車位要怎麼申請？", "expect": null}
+  {
+    "question": "李慶寶在雷火科技負責哪些工作？",
+    "expect": "體育 APP"
+  },
+  {
+    "question": "李慶寶在雷火科技如何優化彩票系統？",
+    "expect": "彩票系統主備"
+  },
+  {
+    "question": "李慶寶的學歷是什麼？",
+    "expect": "海洋大學"
+  },
+  {
+    "question": "李慶寶在奔騰科技做了什麼？",
+    "expect": "爬蟲"
+  },
+  {
+    "question": "李慶寶在量算科技開發了什麼權限機制？",
+    "expect": "RBAC"
+  },
+  {
+    "question": "健康管理系統整合了哪種第三方登入？",
+    "expect": "Google OAuth"
+  },
+  {
+    "question": "李慶寶在軍中擔任什麼職務？",
+    "expect": "台長"
+  },
+  {
+    "question": "李慶寶會使用哪些 AI 開發工具？",
+    "expect": "Claude Code"
+  },
+  {
+    "question": "出差費用要幾天內報帳？",
+    "expect": "十四天"
+  },
+  {
+    "question": "遠端工作一週可以申請幾天？",
+    "expect": "兩天"
+  },
+  {
+    "question": "到職滿一年有幾天特休？",
+    "expect": "七天"
+  },
+  {
+    "question": "誰會用 Zookeeper？",
+    "expect": "Zookeeper"
+  },
+  {
+    "question": "李慶寶用過 Nacos 嗎？",
+    "expect": "Nacos"
+  },
+  {
+    "question": "有使用 Jenkins 的經驗嗎？",
+    "expect": "Jenkins"
+  },
+  {
+    "question": "Swagger 用在哪裡？",
+    "expect": "Swagger"
+  },
+  {
+    "question": "哪個專案整合了 Google OAuth？",
+    "expect": "OAuth"
+  },
+  {
+    "question": "有 MongoDB 的經驗嗎？",
+    "expect": "MongoDB"
+  },
+  {
+    "question": "公司的年終獎金是幾個月？",
+    "expect": null
+  },
+  {
+    "question": "公司停車位要怎麼申請？",
+    "expect": null
+  },
+  {
+    "question": "有用過 Kafka 嗎？",
+    "expect": null
+  }
 ]

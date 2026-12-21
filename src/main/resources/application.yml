@@ -62,6 +62,10 @@ rag:
     max-gap-from-top: 0.15   # 相對門檻：只保留與第一名分數差距在此範圍內的片段；0.1 會漏掉需要的片段
   # 兩階段檢索：向量搜尋撈 candidates 個候選，再由 cross-encoder 重新打分，取分數達 min-score 的前 top-k 個
   # 服務見 reranker/app.py；無法連線時自動改用上面的向量分數＋相對門檻
+  # 混合檢索：向量＋關鍵字（中文二字詞、英文單字，IDF 加權）以 RRF 合併成 rerank 的候選；需啟用 rerank
+  hybrid:
+    enabled: true
+    rare-term-min-idf: 1.0   # 問題中的英文專有名詞 IDF 達此值、且片段完整包含時，即使 rerank 分數低也保留
   rerank:
     enabled: true
     base-url: http://localhost:8082

@@ -22,7 +22,8 @@ class RerankingVectorStoreTest {
     private final VectorStore delegate = mock(VectorStore.class);
     private final Reranker reranker = mock(Reranker.class);
     private final VectorStore fallback = mock(VectorStore.class);
-    private final RerankingVectorStore store = new RerankingVectorStore(delegate, reranker, 10, 0.1, fallback);
+    private final RerankingVectorStore store = new RerankingVectorStore(delegate, reranker, 10, 0.1, fallback,
+            query -> doc -> false);
 
     private final SearchRequest request = SearchRequest.builder().query("退貨運費誰付？").topK(2).build();
 
@@ -51,6 +52,21 @@ class RerankingVectorStoreTest {
         ranks(new Reranker.Rank(0, 0.04), new Reranker.Rank(1, 0.01));
 
         assertThat(store.similaritySearch(request)).isEmpty();
+    }
+
+    /**
+     * 為什麼重要：cross-encoder 對技能清單這類非句子內容打分偏低（「接觸過 MongoDB Dubbo Zookeeper」
+     * 問「誰會用 Zookeeper」只得 0.006），完整包含問題中罕見專有名詞的片段必須保留，否則答不出來。
+     */
+    @Test
+    void keepsLowScoringChunkThatContainsRareExactTerm() {
+        RerankingVectorStore withRule = new RerankingVectorStore(delegate, reranker, 10, 0.1, fallback,
+                query -> doc -> doc.getText().contains("Zookeeper"));
+        candidates(doc("接觸過 MongoDB Dubbo Zookeeper", 0.45), doc("負責體育 APP 後端", 0.44));
+        ranks(new Reranker.Rank(0, 0.006), new Reranker.Rank(1, 0.003));
+
+        assertThat(withRule.similaritySearch(request)).extracting(Document::getText)
+                .containsExactly("接觸過 MongoDB Dubbo Zookeeper");
     }
 
     /** 為什麼重要：只撈 topK 個就 rerank，排在第 5 名之後的正確片段永遠沒機會被救回來。 */
