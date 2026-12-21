@@ -39,11 +39,17 @@ mvn spring-boot:run                  # 首次啟動會自動下載模型（約 5
 ```
 
 ```bash
-# 上傳文件
+# 上傳文件（同名文件已存在時回 409，要更新請用 PUT）
 curl -F "file=@員工手冊.pdf" http://localhost:8080/api/documents
 
 # 列出知識庫文件（來自 MySQL）
 curl http://localhost:8080/api/documents
+
+# 更新文件內容（id 不變，舊片段一併移除）
+curl -X PUT -F "file=@員工手冊-v2.pdf" http://localhost:8080/api/documents/{id}
+
+# 刪除文件與它的所有片段
+curl -X DELETE http://localhost:8080/api/documents/{id}
 
 # 提問（回傳答案與來源）
 curl -H "Content-Type: application/json" \
@@ -149,6 +155,16 @@ python3 eval/retrieval_eval.py --threshold 0.4
 
 限制：第 2 點只在單一應用程式實例內有效，多台共用 Redis 時需改用版本號等機制。
 
+## 文件更新與刪除
+
+pgvector 與 MySQL 沒有共同交易，所以操作順序安排成中途失敗也不會讓文件消失：
+
+- **更新**（`PUT`）：先解析新檔（壞檔直接失敗、舊內容不動）→ 寫入新片段 → 刪除舊片段 → 更新紀錄。中途失敗最多是新舊片段暫時並存，重新更新即可。
+- **刪除**（`DELETE`）：先刪片段再刪紀錄。中途失敗紀錄還在，可以重試，不會留下沒有主人的片段。
+- **重複上傳**：同名文件回 409，避免同一份內容的片段出現兩次。
+
+實測：把退貨運費從 150 元改成 200 元後 `PUT`，向量庫只剩新版片段，問答回答 200 元；刪除文件後片段與紀錄都歸零。
+
 ## 路線圖
 
 - [x] 文件上傳、解析、切塊、向量化
@@ -168,6 +184,6 @@ python3 eval/retrieval_eval.py --threshold 0.4
 - [x] 相對分數門檻，排除分數遠低於第一名的片段
 - [x] rerank（cross-encoder 兩階段檢索），服務無法使用時自動降級
 - [ ] 混合檢索（關鍵字 + 向量）
-- [ ] 文件更新／刪除時同步向量資料
+- [x] 文件更新／刪除時同步向量資料，重複上傳回 409
 - [x] 答案忠實度評估與防幻覺問答範本
 - [ ] 擴充評估題庫，並以 LLM 自動判斷答案是否出自來源片段
